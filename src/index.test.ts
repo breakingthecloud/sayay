@@ -301,3 +301,30 @@ describe('FileStorage', () => {
 function mkdtemp(): string {
   return join(tmpdir(), `sayay-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 }
+
+describe('Session budget (SoW-OSS-012)', () => {
+  it('blocks the call that would exceed sessionUsd', async () => {
+    const guard = new SayayGuard({ storage: new MemoryStorage(), budget: { sessionUsd: 1 } });
+    const actions: string[] = [];
+    for (const usd of [0.07, 0.13, 0.08, 0.13, 0.6]) {
+      const d = await guard.check('run_1', usd);
+      actions.push(d.action);
+      if (d.action !== 'block') await guard.record('run_1', usd);
+    }
+    expect(actions).toEqual(['allow', 'allow', 'allow', 'allow', 'block']);
+    const d = await guard.check('run_1', 0.5);
+    expect(d.action).toBe('allow');
+    expect(d.remaining).toBeCloseTo(0.59, 6);
+    expect(d.total).toBe(1);
+  });
+
+  it('reports real remaining with only a per-step cap', async () => {
+    const guard = new SayayGuard({ storage: new MemoryStorage(), budget: { perStepCapUsd: 1 } });
+    await guard.record('u', 0.25, undefined, { stepId: 's' });
+    const d = await guard.check('u', 0.1, { stepId: 's' });
+    expect(d.action).toBe('allow');
+    expect(d.remaining).toBeCloseTo(0.75, 6);
+    const b = await guard.check('u', 0.9, { stepId: 's' });
+    expect(b.reason).toContain('$0.2500 spent + $0.9000 this call');
+  });
+});

@@ -136,6 +136,30 @@ class SayayGuard:
             if usage_percent >= self.config.warn_threshold:
                 return await self._decide(user_id, "warn", remaining, self.budget.monthly_usd, f"{round(usage_percent)}% monthly budget used")
 
+        # Session budget (e.g. one agent run): a call that would not fit is blocked.
+        # Before 0.1.1, record() counted the session but check() never evaluated it (SoW-OSS-012).
+        if self.budget.session_usd:
+            session_used = await storage.get(self._key(user_id, "session"))
+            remaining = self.budget.session_usd - session_used
+
+            if remaining <= 0:
+                return await self._decide(user_id, self.config.on_exceeded, remaining, self.budget.session_usd, "Session budget exhausted")
+            if cost > remaining:
+                return await self._decide(
+                    user_id,
+                    "block",
+                    remaining,
+                    self.budget.session_usd,
+                    f"Session would exceed cap: ${session_used:.4f} spent + ${cost:.4f} this call > ${self.budget.session_usd:.4f} cap",
+                )
+
+            usage_percent = (session_used / self.budget.session_usd) * 100
+            if usage_percent >= self.config.degrade_threshold:
+                return await self._decide(user_id, "degrade", remaining, self.budget.session_usd, f"{round(usage_percent)}% session budget used")
+            if usage_percent >= self.config.warn_threshold:
+                return await self._decide(user_id, "warn", remaining, self.budget.session_usd, f"{round(usage_percent)}% session budget used")
+            return await self._decide(user_id, "allow", remaining, self.budget.session_usd)
+
         # All checks passed
         total = self.budget.daily_usd or self.budget.monthly_usd or 0.0
         return await self._decide(user_id, "allow", total, total)

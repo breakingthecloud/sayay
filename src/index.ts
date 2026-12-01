@@ -423,6 +423,11 @@ export class SayayGuard {
     }
 
     // ── USD-based checks ──
+    // Tightest bucket that applied, so an `allow` reports real remaining/total (SoW-OSS-012).
+    let tight: { remaining: number; total: number } | undefined;
+    const note = (remaining: number, total: number) => {
+      if (!tight || remaining < tight.remaining) tight = { remaining, total };
+    };
 
     // Per-call max
     if (budget.perCallMaxUsd && cost > budget.perCallMaxUsd) {
@@ -434,8 +439,9 @@ export class SayayGuard {
       const stepSpent = await storage.get(this.stepKey(userId, options.stepId));
       const remaining = budget.perStepCapUsd - stepSpent;
       if (cost > remaining) {
-        return this.decide(userId, 'block', remaining, budget.perStepCapUsd, `Step would exceed cap: $${cost.toFixed(4)} spent on $${budget.perStepCapUsd.toFixed(4)} step`);
+        return this.decide(userId, 'block', remaining, budget.perStepCapUsd, `Step would exceed cap: $${stepSpent.toFixed(4)} spent + $${cost.toFixed(4)} this call > $${budget.perStepCapUsd.toFixed(4)} cap`);
       }
+      note(remaining, budget.perStepCapUsd);
       const usagePercent = (stepSpent / budget.perStepCapUsd) * 100;
       if (usagePercent >= this.config.degradeThreshold) {
         return this.decide(userId, 'degrade', remaining, budget.perStepCapUsd, `${Math.round(usagePercent)}% step budget used`);
@@ -472,6 +478,7 @@ export class SayayGuard {
         return this.decide(userId, 'warn', remaining, budget.dailyUsd, `Call ($${cost.toFixed(4)}) would exceed remaining daily budget ($${remaining.toFixed(4)})`);
       }
 
+      note(remaining, budget.dailyUsd);
       const usagePercent = (dailyUsed / budget.dailyUsd) * 100;
       if (usagePercent >= this.config.degradeThreshold) {
         return this.decide(userId, 'degrade', remaining, budget.dailyUsd, `${Math.round(usagePercent)}% daily budget used`);
@@ -490,6 +497,7 @@ export class SayayGuard {
         return this.decide(userId, this.config.onExceeded, remaining, budget.monthlyUsd, 'Monthly budget exhausted');
       }
 
+      note(remaining, budget.monthlyUsd);
       const usagePercent = (monthlyUsed / budget.monthlyUsd) * 100;
       if (usagePercent >= this.config.degradeThreshold) {
         return this.decide(userId, 'degrade', remaining, budget.monthlyUsd, `${Math.round(usagePercent)}% monthly budget used`);
@@ -499,7 +507,31 @@ export class SayayGuard {
       }
     }
 
+    // Session budget (e.g. one agent run). A call that would not fit is blocked: a session cap is a hard stop.
+    // Before 0.5.1 `record()` counted the session but `check()` never evaluated it (SoW-OSS-012).
+    if (budget.sessionUsd) {
+      const sessionUsed = await storage.get(this.key(userId, 'session'));
+      const remaining = budget.sessionUsd - sessionUsed;
+
+      if (remaining <= 0) {
+        return this.decide(userId, this.config.onExceeded, remaining, budget.sessionUsd, 'Session budget exhausted');
+      }
+      if (cost > remaining) {
+        return this.decide(userId, 'block', remaining, budget.sessionUsd, `Session would exceed cap: $${sessionUsed.toFixed(4)} spent + $${cost.toFixed(4)} this call > $${budget.sessionUsd.toFixed(4)} cap`);
+      }
+      note(remaining, budget.sessionUsd);
+
+      const usagePercent = (sessionUsed / budget.sessionUsd) * 100;
+      if (usagePercent >= this.config.degradeThreshold) {
+        return this.decide(userId, 'degrade', remaining, budget.sessionUsd, `${Math.round(usagePercent)}% session budget used`);
+      }
+      if (usagePercent >= this.config.warnThreshold) {
+        return this.decide(userId, 'warn', remaining, budget.sessionUsd, `${Math.round(usagePercent)}% session budget used`);
+      }
+    }
+
     // All checks passed
+    if (tight) return this.decide(userId, 'allow', tight.remaining, tight.total);
     const total = budget.dailyUsd || budget.monthlyUsd || budget.sessionUsd || budget.burnRateUsdPerMin || 0;
     return this.decide(userId, 'allow', total, total);
   }
