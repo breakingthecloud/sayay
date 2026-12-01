@@ -11,7 +11,8 @@
 
 | Versión | Git tag | Fecha (git) | Fecha (registry) | Registry | Resumen |
 |---------|---------|-------------|------------------|----------|---------|
-| **0.5.1** | `v0.5.1` | _pendiente_ | _pendiente_ | npm | Fix: `sessionUsd` sí bloquea; `remaining` real con techo por step (SoW-OSS-012) |
+| **py 0.1.1** | `py-v0.1.1` | 2026-12-01 | 2026-12-01 | PyPI | Fix: `session_usd` sí bloquea (SoW-OSS-012) |
+| **0.5.1** | `v0.5.1` | 2026-12-01 | 2026-12-01 | npm | Fix: `sessionUsd` sí bloquea; `remaining` real con techo por step (SoW-OSS-012) |
 | **0.5.0** | `v0.5.0` | 2026-09-13 | 2026-09-14 02:25 UTC | npm | sayay-010: cloud runtimes (KV/D1/Redis storage, agents-cf, langchain, bedrock) |
 | **0.4.0** | `v0.4.0` | 2026-09-13 | 2026-09-13 20:03 UTC | npm | sayay-009: local coding agents (burn-rate, step, loop + claude-code/opencode/mcp) |
 | **0.3.0** | `v0.3.0` | 2026-08-14 | 2026-08-15 01:31 UTC | npm | `SayayQhawayPlugin` → Qhaway metrics |
@@ -24,14 +25,14 @@
 
 ---
 
-## v0.5.1 — _pendiente de publicar_ — Techo por sesión (SoW-OSS-012)
+## v0.5.1 — 2026-12-01 — Techo por sesión (SoW-OSS-012)
 
 **Comportamiento corregido** (encontrado en el spike de frames FRM-005, 2026-12-01):
 - `check()` ahora evalúa `sessionUsd`. Antes `record()` lo sumaba pero `check()` nunca lo miraba, así que un techo por sesión no bloqueaba jamás. Una llamada que no cabe en lo que queda de la sesión se bloquea (techo duro); warn y degrade siguen los mismos umbrales que daily y monthly.
 - Una decisión `allow` informa `remaining` y `total` del techo más ajustado que aplicó. Con solo `perStepCapUsd` devolvía `0`.
 - El mensaje de bloqueo por step (y el nuevo de sesión) separa lo gastado del costo de la llamada: `$0.2500 spent + $0.9000 this call > $1.0000 cap`.
 
-**Python (`sayay` en PyPI):** el mismo arreglo de sesión está en `python/src/sayay/core.py`, listo para `0.1.1`; se publica solo si se confirma.
+**Python (`sayay` en PyPI):** el mismo arreglo de sesión, publicado como **`0.1.1`** (2026-12-01).
 
 **Verificado:** 61 tests (npm) y 12 (Python).
 
