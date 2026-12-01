@@ -120,3 +120,13 @@ async def test_on_decision_hook_called():
     )
     await guard.check("user-123")
     assert seen == [("user-123", "allow")]
+
+
+@pytest.mark.asyncio
+async def test_session_budget_blocks_call_that_would_exceed():
+    guard = SayayGuard(storage=MemoryStorage(), budget={"session_usd": 1.0})
+    for usd in (0.07, 0.13, 0.08, 0.13):
+        assert (await guard.check("run_1", usd)).action == "allow"
+        await guard.record("run_1", usd)
+    assert (await guard.check("run_1", 0.6)).action == "block"
+    assert (await guard.check("run_1", 0.5)).action == "allow"
